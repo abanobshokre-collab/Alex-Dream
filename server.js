@@ -39,4 +39,5 @@ app.post('/api/data',requireAuth,(req,res)=>{
 ['index.html','manifest.json','sw.js','icon-192.png'].forEach(f=>{
   app.get('/'+(f==='index.html'?'':f),(req,res)=>res.sendFile(path.join(__dirname,f)));
 });
-app.listen(process.env.PORT||3000,()=>console.log('Alex Area running'));
+if(require.main===module) app.listen(process.env.PORT||3000,()=>console.log('Alex Area running'));
+module.exports=app;
