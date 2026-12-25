@@ -941,6 +941,10 @@ document.getElementById('logoutBtn').addEventListener('click', async ()=>{
           const parsed = parseUploadedWorkbook(workbook);
           if (parsed.length > 0) {
             allRecords = parsed;
+            INITIAL_DATA = parsed;
+            fetch('/api/data',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(parsed)})
+              .then(r=>{ if(!r.ok) throw 0; alert('اتحفظت الداتا على السيرفر'); })
+              .catch(()=>alert('الداتا ظهرت بس ما اتحفظتش على السيرفر'));
             selectedBranches.clear();
             const bCount = new Set(parsed.filter(x => x.type !== 'area').map(x => x.branch)).size;
             document.getElementById('datasetBadge').textContent = `${file.name} (${bCount} فرع)`;
