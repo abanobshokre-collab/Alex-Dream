@@ -8,6 +8,18 @@ const USER=process.env.PORTAL_USER;
 const PASS=process.env.PORTAL_PASS;
 const SECRET=process.env.SESSION_SECRET||'change-me-on-render';
 const DATA_FILE=path.join(__dirname,'data.json');
+let pool=null;
+if(process.env.DATABASE_URL){ const {Pool}=require('pg'); pool=new Pool({connectionString:process.env.DATABASE_URL,ssl:{rejectUnauthorized:false}}); }
+async function ensureTable(){
+  await pool.query('CREATE TABLE IF NOT EXISTS app_data (id INT PRIMARY KEY, data JSONB NOT NULL)');
+  const r=await pool.query('SELECT data FROM app_data WHERE id=1');
+  if(!r.rows.length){
+    const seed=fs.readFileSync(DATA_FILE,'utf8');
+    await pool.query('INSERT INTO app_data(id,data) VALUES(1,$1::jsonb)',[seed]);
+    return JSON.parse(seed);
+  }
+  return r.rows[0].data;
+}
 app.use(express.json({limit:'10mb'}));
 function sign(v){return crypto.createHmac('sha256',SECRET).update(v).digest('hex');}
 function makeToken(){const exp=Date.now()+1000*60*60*12;const v=USER+'.'+exp;return v+'.'+sign(v);}
@@ -29,11 +41,17 @@ app.post('/api/login',(req,res)=>{
 });
 app.post('/api/logout',(req,res)=>{res.setHeader('Set-Cookie','session=; HttpOnly; Path=/; Max-Age=0');res.json({ok:true});});
 app.get('/api/me',requireAuth,(req,res)=>res.json({ok:true,user:USER}));
-app.get('/api/data',requireAuth,(req,res)=>{res.type('json').send(fs.readFileSync(DATA_FILE,'utf8'));});
-app.post('/api/data',requireAuth,(req,res)=>{
+app.get('/api/data',requireAuth,async(req,res)=>{
+  try{ if(pool) return res.json(await ensureTable()); res.type('json').send(fs.readFileSync(DATA_FILE,'utf8')); }
+  catch(e){ console.error(e); res.status(500).json({ok:false}); }
+});
+app.post('/api/data',requireAuth,async(req,res)=>{
   if(!Array.isArray(req.body)) return res.status(400).json({ok:false});
-  fs.writeFileSync(DATA_FILE,JSON.stringify(req.body));
-  res.json({ok:true});
+  try{
+    if(pool){ await ensureTable(); await pool.query('UPDATE app_data SET data=$1::jsonb WHERE id=1',[JSON.stringify(req.body)]); }
+    else fs.writeFileSync(DATA_FILE,JSON.stringify(req.body));
+    res.json({ok:true});
+  }catch(e){ console.error(e); res.status(500).json({ok:false}); }
 });
 // Serve only the page files, never data.json or server.js
 ['index.html','manifest.json','sw.js','icon-192.png'].forEach(f=>{
