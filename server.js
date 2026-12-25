@@ -10,13 +10,14 @@ const SECRET=process.env.SESSION_SECRET||'change-me-on-render';
 const DATA_FILE=path.join(__dirname,'data.json');
 let pool=null;
 if(process.env.DATABASE_URL){ const {Pool}=require('pg'); pool=new Pool({connectionString:process.env.DATABASE_URL,ssl:{rejectUnauthorized:false}}); }
+function seedData(){ try{ return require('./data.json'); }catch(e){ try{ return JSON.parse(fs.readFileSync(DATA_FILE,'utf8')); }catch(e2){ return []; } } }
 async function ensureTable(){
   await pool.query('CREATE TABLE IF NOT EXISTS app_data (id INT PRIMARY KEY, data JSONB NOT NULL)');
   const r=await pool.query('SELECT data FROM app_data WHERE id=1');
-  if(!r.rows.length){
-    const seed=fs.readFileSync(DATA_FILE,'utf8');
-    await pool.query('INSERT INTO app_data(id,data) VALUES(1,$1::jsonb)',[seed]);
-    return JSON.parse(seed);
+  if(!r.rows.length || !Array.isArray(r.rows[0].data) || !r.rows[0].data.length){
+    const seed=seedData();
+    await pool.query('INSERT INTO app_data(id,data) VALUES(1,$1::jsonb) ON CONFLICT(id) DO UPDATE SET data=EXCLUDED.data',[JSON.stringify(seed)]);
+    return seed;
   }
   return r.rows[0].data;
 }
@@ -48,7 +49,7 @@ app.get('/api/data',requireAuth,async(req,res)=>{
 app.post('/api/data',requireAuth,async(req,res)=>{
   if(!Array.isArray(req.body)) return res.status(400).json({ok:false});
   try{
-    if(pool){ await ensureTable(); await pool.query('UPDATE app_data SET data=$1::jsonb WHERE id=1',[JSON.stringify(req.body)]); }
+    if(pool){ await pool.query('CREATE TABLE IF NOT EXISTS app_data (id INT PRIMARY KEY, data JSONB NOT NULL)'); await pool.query('INSERT INTO app_data(id,data) VALUES(1,$1::jsonb) ON CONFLICT(id) DO UPDATE SET data=EXCLUDED.data',[JSON.stringify(req.body)]); }
     else fs.writeFileSync(DATA_FILE,JSON.stringify(req.body));
     res.json({ok:true});
   }catch(e){ console.error(e); res.status(500).json({ok:false}); }
@@ -57,5 +58,4 @@ app.post('/api/data',requireAuth,async(req,res)=>{
 ['index.html','manifest.json','sw.js','icon-192.png'].forEach(f=>{
   app.get('/'+(f==='index.html'?'':f),(req,res)=>res.sendFile(path.join(__dirname,f)));
 });
-if(require.main===module) app.listen(process.env.PORT||3000,()=>console.log('Alex Area running'));
-module.exports=app;
+app.listen(process.env.PORT||3000,()=>console.log('Alex Area running'));
